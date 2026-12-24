@@ -105,6 +105,12 @@ describe('ProjectUploadController', function () {
       })
     )
 
+    ctx.ProjectImport = { importProject: sinon.stub() }
+    vi.doMock(
+      '../../../../modules/project-import/app/src/ProjectImport.mjs',
+      () => ({ default: ctx.ProjectImport })
+    )
+
     vi.doMock('@overleaf/metrics', () => ({
       default: ctx.metrics,
     }))
@@ -188,6 +194,35 @@ describe('ProjectUploadController', function () {
       ctx.fsPromises.unlink = sinon.stub().resolves()
     })
 
+    describe('from a download of several projects', function () {
+      beforeEach(function (ctx) {
+        ctx.req.body.importedProjectIds = ''
+      })
+
+      it('should send what the import found out', async function (ctx) {
+        ctx.ProjectImport.importProject.resolves({
+          project: ctx.project,
+          details: { unchanged: true },
+        })
+        await ctx.ProjectUploadController.uploadProject(ctx.req, ctx.res)
+        ctx.ProjectImport.importProject
+          .calledWith(ctx.user_id, 'filename', ctx.path, '')
+          .should.equal(true)
+        expect(JSON.parse(ctx.res.body)).to.deep.equal({
+          success: true,
+          project_id: ctx.project_id,
+          unchanged: true,
+        })
+        ctx.fs.unlink.calledWith(ctx.path).should.equal(true)
+      })
+
+      it('should report an error', async function (ctx) {
+        ctx.ProjectImport.importProject.rejects(new Error('oops'))
+        await ctx.ProjectUploadController.uploadProject(ctx.req, ctx.res)
+        expect(ctx.res.statusCode).to.equal(500)
+      })
+    })
+
     describe('successfully', function () {
       beforeEach(function (ctx) {
         ctx.ProjectUploadManager.createProjectFromZipArchive = sinon
@@ -229,6 +264,10 @@ describe('ProjectUploadController', function () {
             project_id: ctx.project_id,
           })
         )
+      })
+
+      it('should not look for an earlier import', function (ctx) {
+        ctx.ProjectImport.importProject.called.should.equal(false)
       })
 
       it('should record the time taken to do the upload', function (ctx) {

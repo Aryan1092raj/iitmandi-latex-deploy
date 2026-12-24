@@ -29,9 +29,17 @@ export default {
   },
 }
 
-async function createProjectFromZipArchive(ownerId, defaultName, zipPath) {
+async function createProjectFromZipArchive(
+  ownerId,
+  defaultName,
+  zipPath,
+  findExistingProject
+) {
   const contentsPath = await _extractZip(zipPath)
   try {
+    const existingProject = await findExistingProject?.(contentsPath)
+    if (existingProject) return existingProject
+
     const { path, content } =
       await ProjectRootDocManager.promises.findRootDocFileFromDirectory(
         contentsPath

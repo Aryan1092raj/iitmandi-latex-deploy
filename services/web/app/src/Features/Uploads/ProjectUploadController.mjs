@@ -23,6 +23,7 @@ import ProjectOptionsHandler from '../Project/ProjectOptionsHandler.mjs'
 import AnalyticsManager from '../Analytics/AnalyticsManager.mjs'
 import { multer, multerUploadHandler } from '../../infrastructure/Multer.mjs'
 import { parseReq, z, zz } from '../../infrastructure/Validation.mjs'
+import ProjectImport from '../../../../modules/project-import/app/src/ProjectImport.mjs'
 
 /**
  * @typedef {import('express').Request} Request
@@ -37,6 +38,9 @@ const uploadProjectSchema = z.object({
     name: z.string().nonempty(),
     type: uploadMetaTypeSchema,
     relativePath: zz.filepath().or(z.literal('')).optional(),
+    // Only sent for a download of several projects: the ids that the projects
+    // before this one got, separated by commas
+    importedProjectIds: z.string().optional(),
   }),
   file: zz.uploadedFile(),
 })
@@ -95,33 +99,45 @@ function uploadProject(req, res) {
   })
   const { path } = file
   const name = Path.basename(body.name).replace(/\.zip$/i, '')
+  const sendResult = function (error, project, details) {
+    fs.unlink(path, function () {})
+    timer.done()
+    if (error != null) {
+      logger.error(
+        { err: error, filePath: path, fileName: name },
+        'error uploading project'
+      )
+      if (error instanceof InvalidZipFileError) {
+        return res.status(422).json({
+          success: false,
+          error: req.i18n.translate(error.message),
+        })
+      } else {
+        return res.status(500).json({
+          success: false,
+          error: req.i18n.translate('upload_failed'),
+        })
+      }
+    } else {
+      return res.json({ success: true, project_id: project._id, ...details })
+    }
+  }
+  if (body.importedProjectIds != null) {
+    return ProjectImport.importProject(
+      userId,
+      name,
+      path,
+      body.importedProjectIds
+    ).then(
+      ({ project, details }) => sendResult(null, project, details),
+      sendResult
+    )
+  }
   return ProjectUploadManager.createProjectFromZipArchive(
     userId,
     name,
     path,
-    function (error, project) {
-      fs.unlink(path, function () {})
-      timer.done()
-      if (error != null) {
-        logger.error(
-          { err: error, filePath: path, fileName: name },
-          'error uploading project'
-        )
-        if (error instanceof InvalidZipFileError) {
-          return res.status(422).json({
-            success: false,
-            error: req.i18n.translate(error.message),
-          })
-        } else {
-          return res.status(500).json({
-            success: false,
-            error: req.i18n.translate('upload_failed'),
-          })
-        }
-      } else {
-        return res.json({ success: true, project_id: project._id })
-      }
-    }
+    sendResult
   )
 }
 

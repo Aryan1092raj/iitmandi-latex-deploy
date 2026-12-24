@@ -240,6 +240,25 @@ describe('ProjectUploadManager', function () {
   })
 
   describe('createProjectFromZipArchive', function () {
+    describe('when the project exists already', function () {
+      it('should return it and create nothing', async function (ctx) {
+        const existing = { _id: new ObjectId() }
+        const find = sinon.stub().resolves(existing)
+        const project =
+          await ctx.ProjectUploadManager.promises.createProjectFromZipArchive(
+            ctx.ownerId,
+            ctx.projectName,
+            ctx.zipPath,
+            find
+          )
+        expect(project).to.equal(existing)
+        find.should.have.been.calledWith(ctx.extractedZipPath)
+        ctx.ProjectCreationHandler.promises.createBlankProject.should.not.have
+          .been.called
+        ctx.fs.promises.rm.should.have.been.calledWith(ctx.extractedZipPath)
+      })
+    })
+
     describe('when the title can be read from the root document', function () {
       beforeEach(async function (ctx) {
         await ctx.ProjectUploadManager.promises.createProjectFromZipArchive(
