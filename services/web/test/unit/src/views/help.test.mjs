@@ -83,6 +83,15 @@ describe('help.pug', () => {
     expect(fallbackHtml).toContain('Every compile has a time limit.')
   })
 
+  it('explains how to import projects, with the size limit from settings.maxUploadSize', () => {
+    const html = renderHelp({ maxUploadSize: 20 * 1024 * 1024 })
+    expect(html).toContain('href="#import"')
+    expect(html).toContain('id="import"')
+    expect(html).toContain('.zip file can be at most 20 MB.')
+
+    expect(renderHelp({})).not.toContain('.zip file can be at most')
+  })
+
   it('hides the handwriting section when handwriting is off and shows it when enabled', () => {
     const offHtml = renderHelp({ handwriting: { enabled: false } })
     expect(offHtml).not.toContain('id="handwriting"')

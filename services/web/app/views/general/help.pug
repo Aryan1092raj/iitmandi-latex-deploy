@@ -15,6 +15,8 @@ block content
 			}
 			return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`
 		}
+	//- Rounded like maxUploadSizeInMB, which the upload windows use
+	- const maxUploadMB = settings.maxUploadSize ? Math.round((settings.maxUploadSize / (1024 * 1024)) * 10) / 10 : null
 	- const hasAskAi = settings.askAi && (settings.askAi.url || (settings.askAi.managed && ['local', 'api'].includes(settings.askAi.managed.mode)))
 	- const hasHandwriting = settings.handwriting && settings.handwriting.enabled
 	- const hasWaitingRoom = settings.editorPlaces && settings.editorPlaces.limit > 0
@@ -29,6 +31,7 @@ block content
 			li: a(href='#first-project') Start your first project
 			li: a(href='#templates') Start from a template
 			li: a(href='#hindi') Hindi in a template
+			li: a(href='#import') Bring in projects you already have
 			li: a(href='#faq') Common questions
 			li: a(href='#visual-editor') Editing without knowing LaTeX
 			li: a(href='#learning') Learning LaTeX
@@ -139,6 +142,32 @@ block content
 							| If the logs show <strong>Missing character</strong>, the font in use has no Hindi letters. Set one of the fonts above for that text.
 						li
 							| In a PDF made with XeLaTeX, copying or searching Hindi text can lose the vowel sign ि, which comes before its letter. The printed text is correct; this is a limit of XeLaTeX.
+
+					h2.h3#import Bring in projects you already have
+					p
+						| You can continue here with a project from another online LaTeX editor or from your own computer. You need its source files in a .zip file; a PDF is not enough.
+					h3.h4#import-one One project
+					ol
+						li In the other editor, download the project's source as a .zip file. On your own computer, pack the project's folder into a .zip file.
+						li Here, click <strong>New project</strong>. Under <strong>Import</strong>, choose <strong>Existing project (.zip)</strong>.
+						li Choose the file. The project opens when the upload is done.
+					h3.h4#import-several Several projects at once
+					ol
+						li If the other editor lets you select several projects and download them together, do that. You get one .zip file with a .zip file for each project inside. Do not unpack it.
+						li Here, click <strong>New project</strong>. Under <strong>Import</strong>, choose the entry just below <strong>Existing project (.zip)</strong>, then click <strong>Upload .zip file</strong> and choose the file. <strong>Existing project (.zip)</strong> itself takes one project only.
+						li Keep the window open until every project is done. It shows which projects were created and which failed.
+					h3.h4#import-limits What does not come across
+					ul
+						li Only the files come across. The project's history, its review comments and the people it was shared with do not. Invite people again with <strong>Share</strong>, and keep the old project if you need its history.
+						if maxUploadMB
+							li Each project's .zip file can be at most #{maxUploadMB} MB.
+						li If the window says that a download is too large or has too many projects, download fewer projects at a time.
+					h3.h4#import-check Check each project afterwards
+					ol
+						li Open the project and click <strong>Recompile</strong>. Compare the PDF with your old one.
+						li Click <strong>Settings</strong> and open the <strong>Compiler</strong> tab. The <strong>Main document</strong> is found automatically. If it is the wrong file, choose the right one: it starts with <code>\documentclass</code> and loads the others.
+						li In the same tab, check <strong>Compiler</strong>. The .zip file does not carry this setting. If your document loads a package that needs XeLaTeX or LuaLaTeX, the compile usually changes the compiler for you and says so. Otherwise, choose the one you used before.
+						li If the text looks different, open the logs next to the PDF and look for a font that cannot be found. Choose another font, or add the font file to the project and load it by its file name.
 
 					h2.h3#faq Common questions
 					if settings.compileQueue && settings.compileQueue.slots > 0 && settings.compileQueue.turnMs > 0
