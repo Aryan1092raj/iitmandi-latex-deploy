@@ -5,6 +5,7 @@ import {
 } from '@/shared/utils/upload-refusal'
 import { uploadBlobWithBypass } from '@/shared/utils/upload-transport'
 import getMeta from '@/utils/meta'
+import { checkImportedProject, ImportCheck } from './check-imported-project'
 import { extractProjectZip, ProjectZip } from './project-zips'
 
 // The app's limits on uploads reset after 1 minute (projects) and 15 minutes
@@ -16,12 +17,23 @@ export type ImportFailure = UploadRefusal | 'invalid-zip' | 'upload-failed'
 
 export type ImportResult =
   | { status: 'waiting' | 'importing' | 'rate-limited' }
-  | { status: 'created'; projectId: string }
+  | {
+      status: 'created'
+      projectId: string
+      mainFile?: string
+      compiler?: string
+      check?: ImportCheck | 'running'
+    }
+  // the user still has the project from an earlier import of the same files
+  | { status: 'unchanged'; projectId: string }
   // message is the app's own explanation, already translated
   | { status: 'failed'; failure: ImportFailure; message?: string }
 
+type CreatedResult = Extract<ImportResult, { status: 'created' }>
+
 // Uploads the projects in turn, each as if the user had uploaded its .zip
-// file, so that every check on an upload applies to each of them.
+// file, so that every check on an upload applies to each of them. Then compiles
+// the new ones in turn, as the server runs only a few compiles at a time.
 export async function importProjectZips(
   file: Blob,
   zips: ProjectZip[],
@@ -29,24 +41,35 @@ export async function importProjectZips(
   signal: AbortSignal
 ) {
   let loggedOut = false
+  const imported: string[] = []
+  const created: [number, CreatedResult][] = []
   for (const [index, zip] of zips.entries()) {
     if (loggedOut) {
       onResult(index, { status: 'failed', failure: 'not-logged-in' })
       continue
     }
     onResult(index, { status: 'importing' })
-    const result = await importProjectZip(file, zip, signal, () =>
+    const result = await importProjectZip(file, zip, imported, signal, () =>
       onResult(index, { status: 'rate-limited' })
     )
     if (signal.aborted) return
     onResult(index, result)
     loggedOut = result.status === 'failed' && result.failure === 'not-logged-in'
+    if ('projectId' in result) imported.push(result.projectId)
+    if (result.status === 'created') created.push([index, result])
+  }
+  for (const [index, result] of created) {
+    onResult(index, { ...result, check: 'running' })
+    const check = await checkImportedProject(result.projectId, signal)
+    if (signal.aborted) return
+    onResult(index, { ...result, check })
   }
 }
 
 async function importProjectZip(
   file: Blob,
   zip: ProjectZip,
+  imported: string[],
   signal: AbortSignal,
   onRateLimited: () => void
 ): Promise<ImportResult> {
@@ -64,7 +87,12 @@ async function importProjectZip(
 
   try {
     for (let waits = 0; ; waits++) {
-      const response = await uploadProjectZip(blob, `${zip.name}.zip`, signal)
+      const response = await uploadProjectZip(
+        blob,
+        `${zip.name}.zip`,
+        imported,
+        signal
+      )
       if (response.status !== 429 || waits === MAX_RATE_LIMIT_WAITS) {
         return await readResult(response)
       }
@@ -76,12 +104,17 @@ async function importProjectZip(
   }
 }
 
-function uploadProjectZip(blob: Blob, fileName: string, signal: AbortSignal) {
+function uploadProjectZip(
+  blob: Blob,
+  fileName: string,
+  imported: string[],
+  signal: AbortSignal
+) {
   return uploadBlobWithBypass({
     url: '/project/new/upload',
     blob,
     fileName,
-    fields: { name: fileName },
+    fields: { name: fileName, importedProjectIds: imported.join(',') },
     headers: uploadRequestHeaders(),
     credentials: 'same-origin',
     signal,
@@ -97,7 +130,15 @@ async function readResult(response: Response): Promise<ImportResult> {
   }
   const body = await response.json().catch(() => null)
   if (response.ok && body?.project_id) {
-    return { status: 'created', projectId: body.project_id }
+    if (body.unchanged) {
+      return { status: 'unchanged', projectId: body.project_id }
+    }
+    return {
+      status: 'created',
+      projectId: body.project_id,
+      mainFile: body.mainFile,
+      compiler: body.compiler,
+    }
   }
   return {
     status: 'failed',

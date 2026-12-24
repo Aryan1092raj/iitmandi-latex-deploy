@@ -10,6 +10,7 @@ import {
 import OLButton from '@/shared/components/ol/ol-button'
 import { useFeatureFlag } from '@/shared/context/split-test-context'
 import { useLocation } from '@/shared/hooks/use-location'
+import { COMPILER_NAMES } from '@/shared/utils/compiler-names'
 import { maxUploadSizeInMB } from '@/shared/utils/upload-refusal'
 import getMeta from '@/utils/meta'
 import {
@@ -53,7 +54,12 @@ function ImportProjectsModal({ file, zips, onHide }: ImportProjectsModalProps) {
     result => result.status === 'created'
   ).length
   const finished = results.every(
-    result => result.status === 'created' || result.status === 'failed'
+    result => 'projectId' in result || result.status === 'failed'
+  )
+  const checking = results.some(
+    result =>
+      result.status === 'created' &&
+      (!result.check || result.check === 'running')
   )
 
   const handleHide = () => {
@@ -98,9 +104,46 @@ function ImportProjectsModal({ file, zips, onHide }: ImportProjectsModalProps) {
         return t('import_projects_rate_limited')
       case 'created':
         return t('created')
+      case 'unchanged':
+        return t('import_from_overleaf_unchanged')
       case 'failed':
         return result.message ?? failureText(result.failure)
     }
+  }
+
+  const checkTexts = (result: ImportResult) => {
+    if (result.status !== 'created') return []
+    const { mainFile, check } = result
+    const texts = []
+    if (mainFile) {
+      texts.push(t('import_from_overleaf_main_file', { file: mainFile }))
+    }
+    if (check === 'running') texts.push(t('import_from_overleaf_compiling'))
+    if (!check || check === 'running') return texts
+    if (check.compile === 'unknown') {
+      return [...texts, t('import_from_overleaf_compile_unknown')]
+    }
+    const compiler = check.compiler ?? result.compiler
+    if (compiler) {
+      texts.push(
+        t('import_from_overleaf_compiler', {
+          compiler: COMPILER_NAMES[compiler] ?? compiler,
+        })
+      )
+    }
+    texts.push(
+      check.compile === 'success'
+        ? t('import_from_overleaf_compile_success')
+        : t('import_from_overleaf_compile_failure')
+    )
+    if (check.missingFonts.length > 0) {
+      texts.push(
+        t('import_from_overleaf_missing_fonts', {
+          fonts: check.missingFonts.join(', '),
+        })
+      )
+    }
+    return texts
   }
 
   return (
@@ -124,11 +167,14 @@ function ImportProjectsModal({ file, zips, onHide }: ImportProjectsModalProps) {
           })}
         </p>
         {finished ? null : <p>{t('import_projects_keep_open')}</p>}
+        {finished && checking ? (
+          <p>{t('import_from_overleaf_checking')}</p>
+        ) : null}
         <ul className="mb-0" aria-live="polite">
           {results.map((result, index) => (
             // Two projects can have the same name
             <li key={index} aria-atomic="true">
-              {result.status === 'created' ? (
+              {'projectId' in result ? (
                 <a
                   href={`/project/${result.projectId}`}
                   target="_blank"
@@ -148,6 +194,11 @@ function ImportProjectsModal({ file, zips, onHide }: ImportProjectsModalProps) {
               >
                 {resultText(result)}
               </span>
+              {checkTexts(result).map(text => (
+                <div key={text} className="small">
+                  {text}
+                </div>
+              ))}
             </li>
           ))}
         </ul>
