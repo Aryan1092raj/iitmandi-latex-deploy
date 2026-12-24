@@ -37,7 +37,9 @@ async function createProjectFromZipArchive(
 ) {
   const contentsPath = await _extractZip(zipPath)
   try {
-    const existingProject = await findExistingProject?.(contentsPath)
+    const existingProject = await findExistingProject?.(
+      await ArchiveManager.promises.findTopLevelDirectory(contentsPath)
+    )
     if (existingProject) return existingProject
 
     const { path, content } =

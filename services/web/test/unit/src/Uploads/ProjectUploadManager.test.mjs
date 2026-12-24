@@ -252,7 +252,7 @@ describe('ProjectUploadManager', function () {
             find
           )
         expect(project).to.equal(existing)
-        find.should.have.been.calledWith(ctx.extractedZipPath)
+        find.should.have.been.calledWith(ctx.topLevelDestination)
         ctx.ProjectCreationHandler.promises.createBlankProject.should.not.have
           .been.called
         ctx.fs.promises.rm.should.have.been.calledWith(ctx.extractedZipPath)
