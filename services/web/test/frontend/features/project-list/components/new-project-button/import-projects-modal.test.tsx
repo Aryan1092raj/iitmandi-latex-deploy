@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect } from 'chai'
+import { Blob } from 'node:buffer'
 import fetchMock from 'fetch-mock'
 import sinon from 'sinon'
 import ImportFromOverleafModal from '../../../../../../frontend/js/features/project-list/components/new-project-button/import-from-overleaf-modal'
@@ -10,6 +11,7 @@ import getMeta from '@/utils/meta'
 import { buildZip, projectZip, zipFile } from '../../helpers/multi-project-zip'
 
 const UPLOAD_URL = '/project/new/upload'
+const COMPILE_URL = 'express:/project/:id/compile'
 const MB = 1024 * 1024
 
 type FakeRequest = {
@@ -32,6 +34,7 @@ describe('importing a .zip file of several projects', function () {
     getMeta('ol-ExposedSettings').maxUploadSize = MB
     window.metaAttributesCache.set('ol-csrfToken', 'csrf-token')
     reload = sinon.stub(location, 'reload')
+    fetchMock.post(COMPILE_URL, { status: 'success', outputFiles: [] })
   })
 
   afterEach(function () {
@@ -106,6 +109,117 @@ describe('importing a .zip file of several projects', function () {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(onHide).to.have.been.calledOnce
     expect(reload).to.have.been.calledOnce
+  })
+
+  it('skips an unchanged project and links to the existing one', async function () {
+    answerUploads(
+      {
+        status: 200,
+        body: { success: true, project_id: 'old-id', unchanged: true },
+      },
+      created('id-2')
+    )
+    await chooseFile(
+      zipFile(
+        await buildZip([
+          { name: 'Same.zip', content: await projectZip('one') },
+          { name: 'Edited.zip', content: await projectZip('two') },
+        ])
+      )
+    )
+
+    await screen.findByText('The first compile made a PDF.')
+    screen.getByText('Created 1 of 2 projects.')
+    screen.getByText(/Its files are the same as in an earlier import/)
+    const link = screen.getByRole('link', { name: 'Same' })
+    expect(link.getAttribute('href')).to.equal('/project/old-id')
+    // Only the new project is compiled
+    const compiles = fetchMock.callHistory.calls(COMPILE_URL)
+    expect(compiles).to.have.length(1)
+    expect(compiles[0].url).to.match(/\/project\/id-2\/compile$/)
+    // The second upload names the project that the first one matched
+    expect(
+      fetchMock.callHistory
+        .calls(UPLOAD_URL)
+        .map(({ options }: any) => options.body.get('importedProjectIds'))
+    ).to.deep.equal(['', 'old-id'])
+  })
+
+  it('compiles the new projects one at a time and shows the checks', async function () {
+    fetchMock.removeRoutes()
+    answerUploads(
+      {
+        status: 200,
+        body: {
+          success: true,
+          project_id: 'id-1',
+          mainFile: 'thesis.tex',
+          compiler: 'pdflatex',
+        },
+      },
+      created('id-2'),
+      created('id-3')
+    )
+    let finishFirst: (response: object) => void
+    fetchMock.post(
+      'end:/project/id-1/compile',
+      new Promise<object>(resolve => {
+        finishFirst = resolve
+      })
+    )
+    fetchMock.post('end:/project/id-2/compile', {
+      status: 'failure',
+      outputFiles: [],
+    })
+    fetchMock.post('end:/project/id-3/compile', 429)
+    // The Response of the tests has no web stream
+    const log = Object.defineProperty(new Response(), 'body', {
+      value: new Blob([
+        [
+          'This is XeTeX',
+          '! Package fontspec Error: ',
+          '(fontspec)                The font "Nofont Sans" cannot be found; this may',
+          '(fontspec)                be but usually is not a fontspec bug.',
+          '',
+          'For immediate help type H <return>.',
+          ' ...                                              ',
+          '',
+          'l.4 \\setmainfont{Nofont Sans}',
+          '',
+        ].join('\n'),
+      ]).stream(),
+    })
+    log.clone = () => log
+    fetchMock.get('end:/output.log', log)
+    await chooseFile(
+      zipFile(
+        await buildZip([
+          { name: 'One.zip', content: await projectZip('one') },
+          { name: 'Two.zip', content: await projectZip('two') },
+          { name: 'Three.zip', content: await projectZip('three') },
+        ])
+      )
+    )
+
+    await screen.findByText('Compiling…')
+    screen.getByText('Main file: thesis.tex')
+    // The imports are done, so the dialog can be closed
+    screen.getByRole('button', { name: 'Done' })
+    screen.getByText(/Compiling the new projects one at a time/)
+    expect(fetchMock.callHistory.calls(/compile$/)).to.have.length(1)
+
+    finishFirst!({
+      status: 'success',
+      engineSwitch: { from: 'pdflatex', to: 'xelatex' },
+      outputFiles: [{ path: 'output.log', url: '/output.log' }],
+    })
+    await screen.findByText('The first compile made a PDF.')
+    screen.getByText('Compiler: XeLaTeX')
+    screen.getByText(/Fonts not found here: Nofont Sans\./)
+    await screen.findByText(/The first compile failed/)
+    // A busy server says nothing about the project
+    await screen.findByText(/could not be checked/)
+    expect(screen.queryByText(/Compiling the new projects/)).to.equal(null)
   })
 
   it('carries on after a project fails, and gives the reason', async function () {
@@ -210,7 +324,10 @@ describe('importing a .zip file of several projects', function () {
     await chooseFile(
       zipFile(
         await buildZip(
-          Array.from({ length: 101 }, (_, i) => ({ name: `${i}.zip`, content }))
+          Array.from({ length: 101 }, (_, i) => ({
+            name: `${i}.zip`,
+            content,
+          }))
         )
       )
     )
