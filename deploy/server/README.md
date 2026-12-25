@@ -51,7 +51,26 @@ minute more, and users have to reload the page themselves.
 has the measurements and a proposed deployment window.
 
 The timer installs a new `staging` within about a minute, at any hour, unless
-you give it hours:
+you give it a limit. The Institute server installs only while fewer than 3
+people have a project open, at any hour (owner's decision, 25 December 2026):
+
+```
+python3 /srv/iitmandi-latex/deploy.py --fewer-than 3
+```
+
+Each person counts once, however many tabs they have; someone who came by a
+link without signing in counts per tab. People who are only on the project list
+are not counted. The number is looked at before the download and again right
+before the change. While it is too high the update waits and the timer's log
+says so (`journalctl -u iitmandi-latex-deploy.service`), with the number and no
+names. If the people cannot be counted, nothing is installed and the run fails.
+If the app is down, nobody is in it, so an update goes ahead. `--commit` deploys
+all the same. The number is kept in `/srv/iitmandi-latex/deploy/fewer-than` and
+stays through updates; `--fewer-than any` removes it. A rollback to a commit
+whose `deploy.py` predates `--fewer-than` ignores it: place a hold there, as
+below.
+
+Hours can be set as well, or instead; an update then waits for both:
 
 ```
 python3 /srv/iitmandi-latex/deploy.py --hours 03:00-06:00
@@ -255,6 +274,31 @@ identity by hand.
   and a small page passes on only the code. `OVERLEAF_OIDC_RESPONSE_MODE` alone
   does not: Google ignores it after its consent screen. If sign-in fails there,
   `OVERLEAF_OIDC_SCOPE=email` also gets past the proxy, but without names.
+
+### Back into an administrator's account
+
+While Google sign-in is on, an administrator with an app password signs in at
+`/login?local=1`, also when Google cannot be reached. If the password is lost
+(rehearsed with Google sign-in on a throwaway copy, 25 December 2026):
+
+1. On the host, for an existing or a new administrator:
+
+   ```
+   docker exec -w /overleaf/services/web iitmandi-latex \
+     node modules/server-ce-scripts/scripts/create-user.mjs --admin --email=ADDRESS
+   ```
+
+   It prints a link that works once, for seven days. Treat the output as a
+   password. **Always give `--admin`:** without it the command takes the
+   administrator rights of that account away.
+2. Open the link, set a password, then open `/admin`. The old password no longer
+   works. An administrator who uses Google keeps Google sign-in as well.
+
+Another administrator can do the same without the host: Admin, Manage Users,
+send the activation email, or copy the link from the user's information. If
+nobody can sign in, set `isAdmin` in the database, as in
+[`deploy/pi/README.md`](../pi/README.md) but in the container
+`iitmandi-latex-mongo`; it counts from the person's next sign-in.
 
 `bash deploy/server/google-signin-test/run.sh IMAGE` checks all this end to end
 against a stand-in for Google; CI runs it on each built image.
@@ -468,7 +512,7 @@ uploads larger than 6 MiB are chunked by the browser:
 | Upload dialogs in the browser | `MAX_UPLOAD_SIZE` MiB per file (50 MiB) | Nothing is sent. The dialog says "*name* exceeds maximum allowed size of 50 MB". |
 | Institute proxy | 13,107,200 bytes per request (12.5 MiB) | Apache's 413 page (only hit if a single request bypasses app chunking). |
 | App's nginx | `MAX_UPLOAD_SIZE` MiB per request (50 MiB) | nginx's 413 page. |
-| App | `MAX_UPLOAD_SIZE` MiB per file (50 MiB) | "File too large" (413 JSON `too_large` on chunk finalize, or 422 from multer). |
+| App | `MAX_UPLOAD_SIZE` MiB per file (50 MiB) | "File too large" (413 JSON `too_large` on chunk finalize, or 422 from multer). For a project ZIP the dialog says "This file is too large to upload. The maximum size is 50 MB." |
 
 `MAX_UPLOAD_SIZE` is `50` (the app default). `test_uploadlimit.py` verifies
 that a base64-encoded 6 MiB chunk (`UPLOAD_CHUNK_RAW_BYTES`, ~8 MiB encoded plus
@@ -699,8 +743,9 @@ turns it on.
 - **What is kept:** neither the Word file nor a refused conversion. A converted
   project waits in `/var/lib/overleaf/tmp/dumpFolder/word-import` for at most an
   hour, and for less when the person creates or cancels it.
-- **Check:** `deploy/pi/smoke-test.py` imports a small Word file, compiles the
-  project and tries a file that is no Word file.
+- **Check:** where Word import is on, `deploy/pi/smoke-test.py` imports a small
+  Word file, compiles the project and tries a file that is no Word file. Where it
+  is off, it checks that `/word-import` answers 404.
 
 What it converts and what it does not is in
 [`services/clsi/word-import/README.md`](../../services/clsi/word-import/README.md),
