@@ -187,12 +187,12 @@ block content
 						| To bring several projects from Overleaf at once, choose <strong>Import from Overleaf</strong> instead. It shows the steps. Each project in the .zip file becomes a project here.
 					if maxUploadMB
 						p
-							| Each project's .zip file can be at most #{maxUploadMB} MB. If the window says that a download is too large or has too many projects, download fewer projects at a time.
+							| Each project's .zip file can be at most #{maxUploadMB} MB. If the window says that the whole .zip file is too large or has too many projects, download fewer projects at a time.
 					h3.h4#import-check Check each imported project
 					ol
 						li Open the project and click <strong>Recompile</strong>. Compare the PDF with your old one.
-						li Click <strong>Settings</strong> and open the <strong>Compiler</strong> tab. Check that <strong>Main document</strong> is the right file; the import picks one for you and can get it wrong. The right one starts with <code>\documentclass</code> and loads the others.
-						li In the same tab, check <strong>Compiler</strong>. The .zip file does not carry this setting. If your document loads a package that needs XeLaTeX or LuaLaTeX, the compile usually changes the compiler for you and says so. Otherwise, choose the one you used before.
+						li Click <strong>Settings</strong> and open the <strong>Compiler</strong> tab. Check that <strong>Main document</strong> is the file you want to compile. The import picks one for you and can get it wrong.
+						li In the same tab, check <strong>Compiler</strong>. The import does not bring this setting with it. If your document loads a package that needs XeLaTeX or LuaLaTeX, the compile can change the compiler for you and says so. Otherwise, choose the one you used before.
 						li If the text looks different, open the logs next to the PDF and look for a font that cannot be found. Choose another font, or add the font file to the project and load it by its file name.
 					h3.h4#mendeley References from Mendeley
 					ol
