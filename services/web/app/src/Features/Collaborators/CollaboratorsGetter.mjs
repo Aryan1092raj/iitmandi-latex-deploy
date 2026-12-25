@@ -4,6 +4,7 @@ import { callbackify } from 'node:util'
 import pLimit from 'p-limit'
 import mongodb from 'mongodb-legacy'
 import OError from '@overleaf/o-error'
+import Settings from '@overleaf/settings'
 import { Project } from '../../models/Project.mjs'
 import UserGetter from '../User/UserGetter.mjs'
 import ProjectGetter from '../Project/ProjectGetter.mjs'
@@ -602,6 +603,17 @@ async function getProjectsUserIsMemberOf(userId, fields) {
         ).exec()
       ),
     ])
+  if (Settings.shareLinksCanEdit === false) {
+    // Old edit links only let people view, so the project list treats these
+    // people like those who came with a view link
+    return {
+      readAndWrite,
+      review,
+      readOnly,
+      tokenReadAndWrite: [],
+      tokenReadOnly: [...tokenReadAndWrite, ...tokenReadOnly],
+    }
+  }
   return { readAndWrite, review, readOnly, tokenReadAndWrite, tokenReadOnly }
 }
 
@@ -673,6 +685,7 @@ async function userIsTokenMember(userId, projectId) {
  * @param {any} projectId
  */
 async function userIsReadWriteTokenMember(userId, projectId) {
+  if (Settings.shareLinksCanEdit === false) return false
   const projectAccess = _getCachedProjectAccess(projectId, 'rw-token-member')
   if (projectAccess) return projectAccess.isUserReadWriteTokenMember(userId)
 
@@ -758,10 +771,14 @@ function _getMemberIdsWithPrivilegeLevelsFromFields(
   }
 
   if (publicAccessLevel === PublicAccessLevels.TOKEN_BASED) {
+    const tokenAccessPrivilege =
+      Settings.shareLinksCanEdit === false
+        ? PrivilegeLevels.READ_ONLY
+        : PrivilegeLevels.READ_AND_WRITE
     for (const memberId of tokenAccessIds || []) {
       members.push({
         id: memberId.toString(),
-        privilegeLevel: PrivilegeLevels.READ_AND_WRITE,
+        privilegeLevel: tokenAccessPrivilege,
         source: Sources.TOKEN,
       })
     }
