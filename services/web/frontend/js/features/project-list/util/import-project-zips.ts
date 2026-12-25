@@ -32,8 +32,9 @@ export type ImportResult =
 type CreatedResult = Extract<ImportResult, { status: 'created' }>
 
 // Uploads the projects in turn, each as if the user had uploaded its .zip
-// file, so that every check on an upload applies to each of them. Then compiles
-// the new ones in turn, as the server runs only a few compiles at a time.
+// file, so that every check on an upload applies to each of them. Meanwhile
+// compiles the new ones, also in turn, as the server runs only a few compiles
+// at a time. A slow or failed compile does not hold up the uploads.
 export async function importProjectZips(
   file: Blob,
   zips: ProjectZip[],
@@ -42,7 +43,7 @@ export async function importProjectZips(
 ) {
   let loggedOut = false
   const imported: string[] = []
-  const created: [number, CreatedResult][] = []
+  let checks = Promise.resolve()
   for (const [index, zip] of zips.entries()) {
     if (loggedOut) {
       onResult(index, { status: 'failed', failure: 'not-logged-in' })
@@ -56,9 +57,14 @@ export async function importProjectZips(
     onResult(index, result)
     loggedOut = result.status === 'failed' && result.failure === 'not-logged-in'
     if ('projectId' in result) imported.push(result.projectId)
-    if (result.status === 'created') created.push([index, result])
+    if (result.status === 'created') {
+      checks = checks.then(() => checkProject(index, result))
+    }
   }
-  for (const [index, result] of created) {
+  await checks
+
+  async function checkProject(index: number, result: CreatedResult) {
+    if (signal.aborted) return
     onResult(index, { ...result, check: 'running' })
     const check = await checkImportedProject(result.projectId, signal)
     if (signal.aborted) return

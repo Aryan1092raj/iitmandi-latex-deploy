@@ -55,8 +55,6 @@ describe('importing a .zip file of several projects', function () {
         </UserSettingsProvider>
       </SplitTestProvider>
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Upload .zip file' }))
-    await screen.findByRole('heading', { name: 'Upload Zipped Project' })
     const input = await waitFor(() => {
       const element = document.querySelector('input[type="file"]')
       expect(element).not.to.equal(null)
@@ -203,8 +201,8 @@ describe('importing a .zip file of several projects', function () {
 
     await screen.findByText('Compiling…')
     screen.getByText('Main file: thesis.tex')
-    // The imports are done, so the dialog can be closed
-    screen.getByRole('button', { name: 'Done' })
+    // The uploads do not wait for the compile. Once they are done the dialog can be closed
+    await screen.findByRole('button', { name: 'Done' })
     screen.getByText(/Compiling the new projects one at a time/)
     expect(fetchMock.callHistory.calls(/compile$/)).to.have.length(1)
 
@@ -220,6 +218,32 @@ describe('importing a .zip file of several projects', function () {
     // A busy server says nothing about the project
     await screen.findByText(/could not be checked/)
     expect(screen.queryByText(/Compiling the new projects/)).to.equal(null)
+  })
+
+  it('compiles a new project while the next one uploads', async function () {
+    let finishUpload: (response: object) => void
+    const secondUpload = new Promise<object>(resolve => {
+      finishUpload = resolve
+    })
+    let uploads = 0
+    fetchMock.post(UPLOAD_URL, () =>
+      uploads++ === 0 ? created('id-1') : secondUpload
+    )
+    await chooseFile(
+      zipFile(
+        await buildZip([
+          { name: 'One.zip', content: await projectZip('one') },
+          { name: 'Two.zip', content: await projectZip('two') },
+        ])
+      )
+    )
+
+    await screen.findByText('The first compile made a PDF.')
+    screen.getByText('Created 1 of 2 projects.')
+    screen.getByText('Importing')
+
+    finishUpload!(created('id-2'))
+    await screen.findByText('Created 2 of 2 projects.')
   })
 
   it('carries on after a project fails, and gives the reason', async function () {
